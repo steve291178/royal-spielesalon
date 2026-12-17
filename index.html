@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Royal Spielsalon</title>
+<meta name="claude:search" content="Startseite einer Brettspiel-Sammlung als 3D-Szene: Auf einem dunklen Holztisch im Kaminlicht liegen zehn Spielkästen aus Nussbaum mit Messingbeschlägen, für Schach, Go, Dame, Mühle, Backgammon, Kalaha, Mensch ärgere dich nicht, Halma, Kniffel und Hnefatafl. Fährt man über einen Kasten, hebt er sich an und zeigt das Spiel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Alegreya+Sans:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f3e4cc;--brass:#d9b46a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0d0906;color:var(--ink);font:16px/1.5 "Alegreya Sans",system-ui,sans-serif;overflow:hidden}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#stage{position:fixed;inset:0}
+#stage canvas{display:block;width:100%;height:100%}
+.top{position:fixed;left:0;right:0;top:0;text-align:center;padding:26px 16px 0;pointer-events:none}
+.crest{display:inline-flex;align-items:center;gap:12px;font:700 12px Cinzel,serif;letter-spacing:.24em;color:var(--brass)}
+.crest::before,.crest::after{content:"";width:50px;height:1px;background:linear-gradient(90deg,transparent,var(--brass))}
+.crest::after{transform:scaleX(-1)}
+h1{font:900 clamp(34px,5vw,58px)/1.05 Cinzel,serif;margin:10px 0 4px;color:#f6e1a4;letter-spacing:.04em;text-shadow:0 3px 0 #3a2208,0 10px 30px rgba(0,0,0,.9)}
+.sub{margin:0;color:#e6d2b0;text-shadow:0 2px 10px #000}
+.card{position:fixed;right:22px;bottom:22px;width:min(340px,calc(100% - 44px));border-radius:14px;padding:12px;opacity:0;transform:translateY(14px);transition:opacity .25s,transform .25s;pointer-events:none;
+ background:#3a2312 linear-gradient(170deg,rgba(255,220,170,.14),rgba(0,0,0,.4));border:1px solid #0a0502;box-shadow:inset 0 0 0 1px rgba(217,180,106,.5),0 20px 50px rgba(0,0,0,.8)}
+.card.on{opacity:1;transform:none}
+.card img{width:100%;border-radius:8px;border:3px solid #1a0c05;display:block;aspect-ratio:7/5;object-fit:cover}
+.card b{display:block;font:900 20px Cinzel,serif;color:#f6e1a4;margin:10px 2px 2px}
+.card p{margin:0 2px;font-size:14.5px;color:#e6d2b0}
+.card i{display:block;font-style:normal;margin:8px 2px 0;font:800 12px "Alegreya Sans";color:#d9b46a}
+.hint{position:fixed;left:0;right:0;bottom:16px;text-align:center;font-size:13px;color:rgba(243,228,204,.6);pointer-events:none}
+.loader{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font:700 13px Cinzel,serif;letter-spacing:.2em;color:var(--brass);transition:opacity .8s}
+</style>
+<div id="stage"></div>
+<div class="top">
+  <div class="crest">Holz Royal</div>
+  <h1>Royal Spielsalon</h1>
+  <p class="sub">Wähle einen Spielkasten.</p>
+</div>
+<div class="card" id="card"><img id="cImg" alt=""><b id="cName"></b><p id="cTxt"></p><i id="cMeta"></i></div>
+<div class="hint">Fahre über einen Kasten · Klick öffnet das Spiel</div>
+<div class="loader" id="loader">Der Salon wird beleuchtet …</div>
+
+<script type="module">
+const THREE = await import((window.__resources && window.__resources.three) || 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+try { await Promise.race([document.fonts.load('900 64px Cinzel'), new Promise(r => setTimeout(r, 1500))]); } catch (e) {}
+const GAMES = [
+  ['schach','Schach Royal','♞','Der Klassiker mit Metallfiguren und Intarsienbrett.','2 Spieler'],
+  ['go','Go Royal','◐','Steine setzen, Gebiet umschließen.','2 Spieler'],
+  ['dame','Dame Royal','⛀','Schräg ziehen, überspringen, zur Dame krönen.','2 Spieler'],
+  ['muehle','Mühle Royal','▣','Drei in einer Reihe und ein Stein ist weg.','2 Spieler'],
+  ['backgammon','Backgammon Royal','⚂','Würfeln, setzen, alle Steine heraus.','2 Spieler'],
+  ['kalaha','Kalaha Royal','◉','Glasperlen säen und den Speicher füllen.','2 Spieler'],
+  ['maedn','Mensch ärgere dich nicht','✚','Würfeln, rauskommen, schlagen.','2–4 Spieler'],
+  ['halma','Halma Royal','✶','Sprungketten über das Sternbrett.','2–6 Spieler'],
+  ['kniffel','Kniffel Royal','⚅','Fünf Würfel, drei Würfe, ein Block.','1–4 Spieler'],
+  ['hnefatafl','Hnefatafl Royal','♚','Der König flieht zur Ecke.','2 Spieler']
+];
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+stage.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d0906); scene.fog = new THREE.Fog(0x0d0906, 14, 34);
+const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
+
+// Holztextur
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+function rng(s) { s = s >>> 0 || 1; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; }
+function grain(ctx, x, y, w, h, base, dark, light, rand) {
+  ctx.fillStyle = rgba(base, 1); ctx.fillRect(x, y, w, h);
+  const lines = Math.floor(h / 2.4), f1 = 0.6 + rand() * 1.8, ph = rand() * 6.28;
+  for (let i = 0; i < lines; i++) {
+    const yy = y + (i / lines) * h, dk = rand() < 0.62;
+    ctx.strokeStyle = rgba(dk ? dark : light, dk ? 0.05 + rand() * 0.22 : 0.04 + rand() * 0.12);
+    ctx.lineWidth = 0.5 + rand() * 2; ctx.beginPath();
+    for (let k = 0; k <= 30; k++) { const u = k / 30; const yo = Math.sin(u * f1 * 6.28 + ph + i * 0.011) * h * 0.015; k ? ctx.lineTo(x + u * w, yy + yo) : ctx.moveTo(x, yy + yo); }
+    ctx.stroke();
+  }
+}
+const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const tex = (c, rep) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); } return t; };
+const tableC = cv(2048, 2048); { const x = tableC.getContext('2d'), r = rng(31); for (let i = 0; i < 4; i++) { const k = 0.85 + r() * 0.3; grain(x, 0, i * 512, 2048, 512, [60 * k | 0, 33 * k | 0, 17 * k | 0], [18, 9, 4], [128, 78, 40], r); x.fillStyle = 'rgba(0,0,0,.75)'; x.fillRect(0, i * 512, 2048, 4); } }
+const table = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshPhysicalMaterial({ map: tex(tableC, 4), roughness: 0.55, clearcoat: 0.45, clearcoatRoughness: 0.3 }));
+table.rotation.x = -Math.PI / 2; table.receiveShadow = true; scene.add(table);
+
+// Licht
+scene.add(new THREE.HemisphereLight(0x5a4434, 0x120804, 0.9));
+const spot = new THREE.SpotLight(0xffd0a0, 520, 0, 0.7, 0.65, 2); spot.position.set(0, 13, 4); spot.castShadow = true; spot.shadow.mapSize.set(2048, 2048); spot.shadow.radius = 4; scene.add(spot, spot.target);
+const fire = new THREE.PointLight(0xff7a2e, 60, 0, 2); fire.position.set(-11, 3, 3); scene.add(fire);
+const rim = new THREE.DirectionalLight(0x9fb4ff, 0.4); rim.position.set(4, 6, -12); scene.add(rim);
+const pick = new THREE.PointLight(0xffc070, 0, 5, 2); scene.add(pick);
+
+// Spielkästen
+const brass = new THREE.MeshStandardMaterial({ color: 0xd9ae55, metalness: 1, roughness: 0.3 });
+const sideC = cv(512, 128); grain(sideC.getContext('2d'), 0, 0, 512, 128, [70, 38, 18], [24, 11, 4], [132, 84, 46], rng(5));
+const sideMat = new THREE.MeshPhysicalMaterial({ map: tex(sideC), roughness: 0.4, clearcoat: 0.8 });
+function lidTexture(g, k) {
+  const c = cv(1024, 720), x = c.getContext('2d');
+  grain(x, 0, 0, 1024, 720, [122, 68, 34], [44, 20, 8], [180, 120, 70], rng(11 + k * 7));
+  const gold = x.createLinearGradient(0, 0, 1024, 720); gold.addColorStop(0, '#f1d690'); gold.addColorStop(.5, '#b98c3e'); gold.addColorStop(1, '#e8c778');
+  x.strokeStyle = 'rgba(0,0,0,.55)'; x.lineWidth = 14; x.strokeRect(34, 34, 956, 652);
+  x.strokeStyle = gold; x.lineWidth = 8; x.strokeRect(30, 30, 956, 652); x.lineWidth = 3; x.strokeRect(52, 52, 920, 616);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = '900 230px Georgia, serif'; x.fillStyle = 'rgba(0,0,0,.55)'; x.fillText(g[2], 516, 300); x.fillStyle = gold; x.fillText(g[2], 512, 292);
+  const n = g[1].replace(' Royal', '');
+  let fs = 92; x.font = `900 ${fs}px Cinzel, Georgia, serif`; while (x.measureText(n.toUpperCase()).width > 860) { fs -= 4; x.font = `900 ${fs}px Cinzel, Georgia, serif`; }
+  x.fillStyle = 'rgba(0,0,0,.7)'; x.fillText(n.toUpperCase(), 515, 548); x.fillStyle = '#f0d690'; x.fillText(n.toUpperCase(), 512, 543);
+  x.font = '700 34px Cinzel, Georgia, serif'; x.fillStyle = 'rgba(240,214,144,.7)'; x.fillText('· ROYAL ·', 512, 625);
+  return tex(c);
+}
+const BW = 3.0, BD = 2.1, BH = 0.42;
+const boxes = [];
+GAMES.forEach((g, k) => {
+  const grp = new THREE.Group();
+  const lidMat = new THREE.MeshPhysicalMaterial({ map: lidTexture(g, k), roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.15 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(BW, BH, BD), [sideMat, sideMat, lidMat, sideMat, sideMat, sideMat]);
+  body.position.y = BH / 2; body.castShadow = true; body.receiveShadow = true; grp.add(body);
+  [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([sx, sz]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, BH + 0.02, 0.22), brass); m.position.set(sx * (BW / 2 - 0.09), BH / 2, sz * (BD / 2 - 0.09)); m.castShadow = true; grp.add(m); });
+  const row = k < 5 ? 0 : 1, col = k % 5;
+  const x = (col - 2) * 3.3, z = row ? 1.6 : -1.1;
+  grp.position.set(x, 0, z); grp.rotation.y = (Math.random() - 0.5) * 0.12;
+  grp.userData = { k, base: grp.position.clone(), lift: 0, rot: grp.rotation.y };
+  body.userData.box = grp;
+  scene.add(grp); boxes.push(grp);
+});
+
+// Staub
+const dustN = 220, dg = new THREE.BufferGeometry(), da = new Float32Array(dustN * 3);
+for (let i = 0; i < dustN; i++) { da[i * 3] = (Math.random() - .5) * 18; da[i * 3 + 1] = Math.random() * 8; da[i * 3 + 2] = (Math.random() - .5) * 10; }
+dg.setAttribute('position', new THREE.BufferAttribute(da, 3));
+const sc = cv(64, 64); { const x = sc.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, '#fff'); gr.addColorStop(1, 'rgba(255,200,120,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); }
+scene.add(new THREE.Points(dg, new THREE.PointsMaterial({ size: 0.05, map: new THREE.CanvasTexture(sc), color: 0xffe2b0, transparent: true, opacity: .4, depthWrite: false, blending: THREE.AdditiveBlending })));
+
+// Bedienung
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+let hoverK = -1, ptr = null, parX = 0, parY = 0;
+const card = document.getElementById('card');
+function show(k) {
+  if (k < 0) { card.classList.remove('on'); return; }
+  const g = GAMES[k];
+  document.getElementById('cImg').src = `img/${g[0]}.jpg`;
+  document.getElementById('cName').textContent = g[1];
+  document.getElementById('cTxt').textContent = g[3];
+  document.getElementById('cMeta').textContent = `${g[4]} · KI · Online`;
+  card.classList.add('on');
+}
+function hit(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const h = ray.intersectObjects(boxes, true)[0];
+  if (!h) return -1;
+  let o = h.object; while (o && !boxes.includes(o)) o = o.parent;
+  return o ? o.userData.k : -1;
+}
+addEventListener('pointermove', e => { ptr = e; parX = e.clientX / innerWidth - .5; parY = e.clientY / innerHeight - .5; });
+addEventListener('pointerleave', () => { ptr = null; });
+addEventListener('click', e => { const k = hit(e); if (k >= 0) location.href = `spiele/${GAMES[k][0]}.html`; });
+
+function resize() {
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h); camera.aspect = w / h;
+  const tanH = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+  camera.userData.dist = Math.max(15, 9.2 / tanH);
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+const clock = new THREE.Clock(); let last = 0, cx = 0, cy = 0;
+function loop() {
+  requestAnimationFrame(loop);
+  const t = clock.getElapsedTime(), dt = Math.min(.05, t - last); last = t;
+  const k = ptr ? hit(ptr) : -1;
+  if (k !== hoverK) { hoverK = k; show(k); document.body.style.cursor = k >= 0 ? 'pointer' : 'default'; }
+  boxes.forEach(b => {
+    const target = b.userData.k === hoverK ? 1 : 0;
+    b.userData.lift += (target - b.userData.lift) * Math.min(1, dt * 8);
+    const l = b.userData.lift;
+    b.position.y = l * 0.55 + Math.sin(t * 2 + b.userData.k) * 0.02 * l;
+    b.rotation.x = -l * 0.12; b.rotation.y = b.userData.rot * (1 - l);
+  });
+  if (hoverK >= 0) { const b = boxes[hoverK]; pick.position.set(b.position.x, 2.2, b.position.z + 0.5); pick.intensity += (14 - pick.intensity) * Math.min(1, dt * 6); }
+  else pick.intensity *= Math.exp(-dt * 6);
+  fire.intensity = 60 * (0.8 + 0.12 * Math.sin(t * 7.3) + 0.08 * Math.sin(t * 13.1 + 1.3));
+  spot.position.x = Math.sin(t * 0.09) * 2;
+  const p = dg.attributes.position.array; for (let i = 0; i < dustN; i++) { p[i * 3 + 1] += 0.0015; if (p[i * 3 + 1] > 8) p[i * 3 + 1] = 0; } dg.attributes.position.needsUpdate = true;
+  cx += (parX - cx) * Math.min(1, dt * 2); cy += (parY - cy) * Math.min(1, dt * 2);
+  const d = camera.userData.dist, pol = 0.68 + cy * 0.05, az = -cx * 0.12;
+  camera.position.set(Math.sin(az) * Math.sin(pol) * d, Math.cos(pol) * d, Math.cos(az) * Math.sin(pol) * d + 0.6);
+  camera.lookAt(0, 0, 0.6);
+  renderer.render(scene, camera);
+}
+loop();
+const ld = document.getElementById('loader'); ld.style.opacity = 0; setTimeout(() => ld.remove(), 900);
+</script>
+</body>
+</html>
